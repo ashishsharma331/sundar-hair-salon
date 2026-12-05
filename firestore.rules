@@ -1,0 +1,434 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token &&
+          request.auth.token.email.lower() == 'ashish.ashish331@gmail.com' &&
+          (!('email_verified' in request.auth.token) || request.auth.token.email_verified == true)) ||
+        ('phone_number' in request.auth.token &&
+          request.auth.token.phone_number == '+918824445666')
+      );
+    }
+
+    function isSalonOwner() {
+      return isBootstrappedAdmin() || (
+        isSignedIn() &&
+        exists(/databases/$(database)/documents/salon_settings/default) &&
+        get(/databases/$(database)/documents/salon_settings/default).data.ownerId == request.auth.uid
+      );
+    }
+
+    function isValidTimestampPair(data) {
+      return data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Entity validation helpers
+    function isValidSalonSettings(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.salonName is string && data.salonName.size() >= 2 && data.salonName.size() <= 80 &&
+             data.address is string && data.address.size() >= 3 && data.address.size() <= 160 &&
+             data.mobile is string && data.mobile.size() >= 10 && data.mobile.size() <= 15 &&
+             data.openTime is string && data.openTime.size() == 5 &&
+             data.closeTime is string && data.closeTime.size() == 5 &&
+             (!('weeklyOffDay' in data) || data.weeklyOffDay == null || (data.weeklyOffDay is int && data.weeklyOffDay >= 0 && data.weeklyOffDay <= 6)) &&
+             (!('appDownloadUrl' in data) || (data.appDownloadUrl is string && data.appDownloadUrl.size() <= 300)) &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidOwnerVault(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 120 &&
+             data.ownerPhone is string && data.ownerPhone.size() >= 10 && data.ownerPhone.size() <= 15 &&
+             data.ownerPassword is string && data.ownerPassword.size() >= 6 && data.ownerPassword.size() <= 80 &&
+             data.ownerPin is string && data.ownerPin.size() == 4 &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidHoliday(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.holidayType in ['full_day', 'half_day'] &&
+             data.startDate is string && data.startDate.size() == 10 &&
+             data.endDate is string && data.endDate.size() == 10 &&
+             (!('startTime' in data) || (data.startTime is string && data.startTime.size() <= 5)) &&
+             (!('endTime' in data) || (data.endTime is string && data.endTime.size() <= 5)) &&
+             data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 140 &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidSeat(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.seatNumber is string && data.seatNumber.size() >= 1 && data.seatNumber.size() <= 40 &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 60 &&
+             data.active is bool &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidStaff(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.staffCode is string && data.staffCode.size() >= 2 && data.staffCode.size() <= 20 &&
+             data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+             data.role in ['Senior Stylist', 'Junior Stylist', 'Barber', 'Helper/Staff'] &&
+             data.specialty is string && data.specialty.size() >= 2 && data.specialty.size() <= 120 &&
+             data.seatId is string && data.seatId.size() <= 128 &&
+             data.available is bool &&
+             data.leaveDates is list && data.leaveDates.size() <= 60 &&
+             (data.leaveDates.size() == 0 || data.leaveDates[0] is string) &&
+             data.blockedWindows is list && data.blockedWindows.size() <= 60 &&
+             (data.blockedWindows.size() == 0 || data.blockedWindows[0] is map) &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidStaffCredential(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 128 &&
+             data.staffCode is string && data.staffCode.size() >= 2 && data.staffCode.size() <= 20 &&
+             data.mobile is string && data.mobile.size() >= 10 && data.mobile.size() <= 15 &&
+             data.pin is string && data.pin.size() == 4 &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidPlan(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             data.category in ['Membership Plan', 'Individual Service'] &&
+             data.durationMins is int && data.durationMins >= 5 && data.durationMins <= 480 &&
+             data.priceLabel is string && data.priceLabel.size() >= 1 && data.priceLabel.size() <= 40 &&
+             data.description is string && data.description.size() >= 2 && data.description.size() <= 200 &&
+             data.active is bool &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidOffer(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+             data.subtitle is string && data.subtitle.size() >= 2 && data.subtitle.size() <= 200 &&
+             data.badge is string && data.badge.size() >= 1 && data.badge.size() <= 30 &&
+             (!('validTill' in data) || (data.validTill is string && data.validTill.size() <= 10)) &&
+             data.active is bool &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidClient(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+             data.mobile is string && data.mobile.size() >= 10 && data.mobile.size() <= 15 &&
+             (!('activePlanId' in data) || data.activePlanId == null || (data.activePlanId is string && data.activePlanId.size() <= 128)) &&
+             (!('planExpiryDate' in data) || data.planExpiryDate == null || (data.planExpiryDate is string && data.planExpiryDate.size() <= 10)) &&
+             (!('planExpired' in data) || data.planExpired is bool) &&
+             data.totalVisits is int && data.totalVisits >= 0 && data.totalVisits <= 100000 &&
+             data.blocked is bool &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidAppointment(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.clientId is string && data.clientId.size() >= 1 && data.clientId.size() <= 128 &&
+             data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 80 &&
+             data.clientMobile is string && data.clientMobile.size() >= 10 && data.clientMobile.size() <= 15 &&
+             data.stylistId is string && data.stylistId.size() >= 1 && data.stylistId.size() <= 128 &&
+             data.stylistName is string && data.stylistName.size() >= 1 && data.stylistName.size() <= 80 &&
+             data.seatNumber is string && data.seatNumber.size() >= 1 && data.seatNumber.size() <= 40 &&
+             data.planId is string && data.planId.size() >= 1 && data.planId.size() <= 128 &&
+             data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 100 &&
+             data.appointmentDate is string && data.appointmentDate.size() == 10 &&
+             data.timeSlot is string && data.timeSlot.size() == 5 &&
+             data.status in ['booked', 'completed', 'cancelled'] &&
+             data.bookingFee is int && data.bookingFee >= 0 && data.bookingFee <= 100000 &&
+             isValidTimestampPair(data);
+    }
+
+    function isValidBookedSlot(data) {
+      return data.salonId == 'sundar_hair_salon' &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.appointmentId is string && data.appointmentId.size() >= 1 && data.appointmentId.size() <= 128 &&
+             data.stylistId is string && data.stylistId.size() >= 1 && data.stylistId.size() <= 128 &&
+             data.appointmentDate is string && data.appointmentDate.size() == 10 &&
+             data.timeSlot is string && data.timeSlot.size() == 5 &&
+             data.status in ['booked', 'completed', 'cancelled'] &&
+             isValidTimestampPair(data);
+    }
+
+    // 1. Salon Settings (public brand info, owner-writable)
+    match /salon_settings/{settingId} {
+      allow get: if isSignedIn() && isValidId(settingId) && (resource == null || existing().salonId == 'sundar_hair_salon');
+      allow list: if isSignedIn() && existing().salonId == 'sundar_hair_salon';
+      allow create: if isSignedIn() &&
+                       isValidId(settingId) &&
+                       settingId == 'default' &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'salonName', 'address', 'mobile', 'openTime', 'closeTime', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'salonName', 'address', 'mobile', 'openTime', 'closeTime', 'weeklyOffDay', 'appDownloadUrl', 'createdAt', 'updatedAt']) &&
+                       isValidSalonSettings(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(settingId) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().salonId == existing().salonId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidSalonSettings(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['salonName', 'address', 'mobile', 'openTime', 'closeTime', 'weeklyOffDay', 'appDownloadUrl', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Owner Vault (strictly owner-only)
+    match /salon_vault/{vaultId} {
+      allow get: if isSignedIn() && isValidId(vaultId) && (isBootstrappedAdmin() || (resource != null && existing().ownerId == request.auth.uid));
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(vaultId) &&
+                       vaultId == 'owner_auth' &&
+                       (incoming().ownerId == request.auth.uid || isBootstrappedAdmin()) &&
+                       incoming().keys().hasAll(['ownerId', 'ownerEmail', 'ownerPhone', 'ownerPassword', 'ownerPin', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'ownerEmail', 'ownerPhone', 'ownerPassword', 'ownerPin', 'createdAt', 'updatedAt']) &&
+                       isValidOwnerVault(incoming());
+      allow update: if isSignedIn() &&
+                       isValidId(vaultId) &&
+                       (existing().ownerId == request.auth.uid || isBootstrappedAdmin()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidOwnerVault(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['ownerEmail', 'ownerPhone', 'ownerPassword', 'ownerPin', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 3. Shop Holidays
+    match /shop_holidays/{holidayId} {
+      allow get: if isSignedIn() && isValidId(holidayId) && existing().salonId == 'sundar_hair_salon';
+      allow list: if isSignedIn() && existing().salonId == 'sundar_hair_salon';
+      allow create: if isSignedIn() &&
+                       isValidId(holidayId) &&
+                       isValidHoliday(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'holidayType', 'startDate', 'endDate', 'reason', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'holidayType', 'startDate', 'endDate', 'startTime', 'endTime', 'reason', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(holidayId) &&
+                       isValidHoliday(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['holidayType', 'startDate', 'endDate', 'startTime', 'endTime', 'reason', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(holidayId) && isSalonOwner();
+    }
+
+    // 4. Salon Seats
+    match /seats/{seatId} {
+      allow get: if isSignedIn() && isValidId(seatId) && existing().salonId == 'sundar_hair_salon';
+      allow list: if isSignedIn() && existing().salonId == 'sundar_hair_salon';
+      allow create: if isSignedIn() &&
+                       isValidId(seatId) &&
+                       isValidSeat(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'seatNumber', 'label', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'seatNumber', 'label', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(seatId) &&
+                       isValidSeat(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['seatNumber', 'label', 'active', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(seatId) && isSalonOwner();
+    }
+
+    // 5. Public Staff Stylists
+    match /staff_stylists/{staffId} {
+      allow get: if isSignedIn() && isValidId(staffId) && existing().salonId == 'sundar_hair_salon';
+      allow list: if isSignedIn() && existing().salonId == 'sundar_hair_salon';
+      allow create: if isSignedIn() &&
+                       isValidId(staffId) &&
+                       isValidStaff(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'userId', 'staffCode', 'fullName', 'role', 'specialty', 'seatId', 'available', 'leaveDates', 'blockedWindows', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'userId', 'staffCode', 'fullName', 'role', 'specialty', 'seatId', 'available', 'leaveDates', 'blockedWindows', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(staffId) &&
+                       isValidStaff(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isSalonOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'role', 'specialty', 'seatId', 'available', 'leaveDates', 'blockedWindows', 'userId', 'updatedAt'])) ||
+                         (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['available', 'leaveDates', 'blockedWindows', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(staffId) && isSalonOwner();
+    }
+
+    // 6. Private Staff Credentials (owner-only PII & PIN isolation)
+    match /staff_credentials/{staffId} {
+      allow get: if isSignedIn() && isValidId(staffId) && (isBootstrappedAdmin() || (resource != null && existing().ownerId == request.auth.uid));
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(staffId) &&
+                       isValidStaffCredential(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'staffId', 'staffCode', 'mobile', 'pin', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'staffId', 'staffCode', 'mobile', 'pin', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(staffId) &&
+                       isValidStaffCredential(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['mobile', 'pin', 'staffCode', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(staffId) && isSalonOwner();
+    }
+
+    // 7. Plans & Services
+    match /plans/{planId} {
+      allow get: if isSignedIn() && isValidId(planId) && existing().salonId == 'sundar_hair_salon';
+      allow list: if isSignedIn() && existing().salonId == 'sundar_hair_salon';
+      allow create: if isSignedIn() &&
+                       isValidId(planId) &&
+                       isValidPlan(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'title', 'category', 'durationMins', 'priceLabel', 'description', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'title', 'category', 'durationMins', 'priceLabel', 'description', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(planId) &&
+                       isValidPlan(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'durationMins', 'priceLabel', 'description', 'active', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(planId) && isSalonOwner();
+    }
+
+    // 8. Offers & Schemes
+    match /offers/{offerId} {
+      allow get: if isSignedIn() && isValidId(offerId) && existing().salonId == 'sundar_hair_salon';
+      allow list: if isSignedIn() && existing().salonId == 'sundar_hair_salon';
+      allow create: if isSignedIn() &&
+                       isValidId(offerId) &&
+                       isValidOffer(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'title', 'subtitle', 'badge', 'active', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'title', 'subtitle', 'badge', 'validTill', 'active', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(offerId) &&
+                       isValidOffer(incoming()) &&
+                       isSalonOwner() &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'badge', 'validTill', 'active', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(offerId) && isSalonOwner();
+    }
+
+    // 9. Clients CRM (PII protected: only owner or the client themselves)
+    match /clients/{clientId} {
+      allow get: if isSignedIn() && isValidId(clientId) && (isBootstrappedAdmin() || (resource != null && (existing().userId == request.auth.uid || existing().ownerId == request.auth.uid)));
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().userId == request.auth.uid || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(clientId) &&
+                       isValidClient(incoming()) &&
+                       (
+                         (incoming().userId == request.auth.uid && incoming().blocked == false && incoming().totalVisits == 0 && (!('activePlanId' in incoming()) || incoming().activePlanId == null) && (!('planExpired' in incoming()) || incoming().planExpired == false)) ||
+                         isSalonOwner()
+                       ) &&
+                       incoming().keys().hasAll(['ownerId', 'userId', 'name', 'mobile', 'totalVisits', 'blocked', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'userId', 'name', 'mobile', 'activePlanId', 'planExpiryDate', 'planExpired', 'totalVisits', 'blocked', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(clientId) &&
+                       isValidClient(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isSalonOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mobile', 'activePlanId', 'planExpiryDate', 'planExpired', 'totalVisits', 'blocked', 'updatedAt'])) ||
+                         (existing().userId == request.auth.uid && incoming().userId == existing().userId && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'mobile', 'updatedAt']))
+                       );
+      allow delete: if isSignedIn() && isValidId(clientId) && isSalonOwner();
+    }
+
+    // 10. Appointments (PII protected + Terminal State Locking + Action-Based Updates)
+    match /appointments/{appointmentId} {
+      allow get: if isSignedIn() && isValidId(appointmentId) && (isBootstrappedAdmin() || (resource != null && (existing().userId == request.auth.uid || existing().ownerId == request.auth.uid)));
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || existing().userId == request.auth.uid || existing().ownerId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(appointmentId) &&
+                       isValidAppointment(incoming()) &&
+                       (incoming().userId == request.auth.uid || isSalonOwner()) &&
+                       incoming().status == 'booked' &&
+                       incoming().bookingFee == 0 &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'userId', 'clientId', 'clientName', 'clientMobile', 'stylistId', 'stylistName', 'seatNumber', 'planId', 'serviceName', 'appointmentDate', 'timeSlot', 'status', 'bookingFee', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'userId', 'clientId', 'clientName', 'clientMobile', 'stylistId', 'stylistName', 'seatNumber', 'planId', 'serviceName', 'appointmentDate', 'timeSlot', 'status', 'bookingFee', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(appointmentId) &&
+                       isValidAppointment(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         // Owner override (status, slot, seat, stylist, and service/style allocation)
+                         (isSalonOwner() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'appointmentDate', 'timeSlot', 'stylistId', 'stylistName', 'seatNumber', 'planId', 'serviceName', 'updatedAt'])) ||
+                         // Client cancel or reschedule only while booked (Terminal state lock!)
+                         (existing().userId == request.auth.uid && existing().status == 'booked' && (
+                           (incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                           (incoming().status == 'booked' && incoming().diff(existing()).affectedKeys().hasOnly(['appointmentDate', 'timeSlot', 'stylistId', 'stylistName', 'seatNumber', 'updatedAt']))
+                         ))
+                       );
+      allow delete: if isSignedIn() && isValidId(appointmentId) && isSalonOwner();
+    }
+
+    // 11. Booked Slots (non-PII slot conflict table)
+    match /booked_slots/{slotKey} {
+      allow get: if isSignedIn() && isValidId(slotKey) && existing().salonId == 'sundar_hair_salon';
+      allow list: if isSignedIn() && existing().salonId == 'sundar_hair_salon';
+      allow create: if isSignedIn() &&
+                       isValidId(slotKey) &&
+                       isValidBookedSlot(incoming()) &&
+                       (incoming().userId == request.auth.uid || isSalonOwner()) &&
+                       incoming().keys().hasAll(['salonId', 'ownerId', 'userId', 'appointmentId', 'stylistId', 'appointmentDate', 'timeSlot', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['salonId', 'ownerId', 'userId', 'appointmentId', 'stylistId', 'appointmentDate', 'timeSlot', 'status', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(slotKey) &&
+                       isValidBookedSlot(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isSalonOwner() || (existing().userId == request.auth.uid && existing().status == 'booked')) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['appointmentDate', 'timeSlot', 'stylistId', 'status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(slotKey) && (existing().userId == request.auth.uid || isSalonOwner());
+    }
+  }
+}

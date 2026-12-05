@@ -1,0 +1,6 @@
+{
+  "name": "Sundar Salon",
+  "description": "Mobile-first salon booking, floor management, and CRM app for Sundar Hair Salon (Mandalgarh, Bhilwara) with Client, Stylist, and Owner portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
